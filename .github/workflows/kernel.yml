@@ -16,12 +16,6 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - name: Install Build Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            bc bison flex curl build-essential
-
       - name: Checkout Kernel
         uses: actions/checkout@v4
         with:
@@ -42,10 +36,18 @@ jobs:
           CLANG_VER: ${{ inputs.clang_version }}
           AOSP_CLANG_COMMIT: 74fa19d51840dca566fdf0bc1291e75599718082
         run: |
-          mkdir -p "$HOME/toolchains/clang"
-          curl -fsSL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/${AOSP_CLANG_COMMIT}/${CLANG_VER}.tar.gz" \
-            | tar -xz -C "$HOME/toolchains/clang"
-            
+          mkdir -p "$HOME/toolchains/clang-repo"
+          git -C "$HOME/toolchains/clang-repo" init
+          git -C "$HOME/toolchains/clang-repo" remote add origin \
+            https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86
+          git -C "$HOME/toolchains/clang-repo" sparse-checkout init --cone
+          git -C "$HOME/toolchains/clang-repo" sparse-checkout set "$CLANG_VER"
+          git -C "$HOME/toolchains/clang-repo" fetch --depth 1 --filter=blob:none origin "$AOSP_CLANG_COMMIT"
+          git -C "$HOME/toolchains/clang-repo" checkout FETCH_HEAD
+
+          mv "$HOME/toolchains/clang-repo/$CLANG_VER" "$HOME/toolchains/clang"
+          rm -rf "$HOME/toolchains/clang-repo"
+
           mkdir -p "$HOME/ccache-bin"
           cat > "$HOME/ccache-bin/clang" << EOF
           #!/bin/bash
@@ -64,7 +66,7 @@ jobs:
           echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
 
           "$HOME/toolchains/clang/bin/clang" --version
-
+          
       - name: Write config
         run: |
           cat > arch/arm64/configs/vendor/cust.config << 'EOF'
