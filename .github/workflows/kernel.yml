@@ -1,0 +1,107 @@
+name: Build Android Kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      clang_version:
+        description: 'AOSP Clang version (fallback: clang-r584948)'
+        required: true
+        default: 'clang-r614150'
+        type: choice
+        options:
+          - clang-r614150
+          - clang-r584948
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex curl build-essential
+
+      - name: Checkout Kernel
+        uses: actions/checkout@v4
+        with:
+          repository: alternoegraha/kernel_xiaomi_sm6225
+          fetch-depth: 1
+
+      - name: Fetch CCache
+        uses: hendrikmuhs/ccache-action@v1.2.23
+        with:
+          key: ${{ runner.os }}-kernel-fog-${{ inputs.clang_version }}-v1
+          restore-keys: |
+            ${{ runner.os }}-kernel-fog-${{ inputs.clang_version }}-
+          max-size: 2G
+          create-symlink: false
+
+      - name: Get AOSP Clang (${{ inputs.clang_version }})
+        env:
+          CLANG_VER: ${{ inputs.clang_version }}
+          AOSP_CLANG_COMMIT: 74fa19d51840dca566fdf0bc1291e75599718082
+        run: |
+          mkdir -p "$HOME/toolchains/clang"
+          curl -fsSL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/${AOSP_CLANG_COMMIT}/${CLANG_VER}.tar.gz" \
+            | tar -xz -C "$HOME/toolchains/clang"
+            
+          mkdir -p "$HOME/ccache-bin"
+          cat > "$HOME/ccache-bin/clang" << EOF
+          #!/bin/bash
+          exec ccache "$HOME/toolchains/clang/bin/clang" "\$@"
+          EOF
+
+          cat > "$HOME/ccache-bin/clang++" << EOF
+          #!/bin/bash
+          exec ccache "$HOME/toolchains/clang/bin/clang++" "\$@"
+          EOF
+
+          chmod +x "$HOME/ccache-bin/clang" "$HOME/ccache-bin/clang++"
+
+          echo "$HOME/ccache-bin" >> "$GITHUB_PATH"
+          echo "$HOME/toolchains/clang/bin" >> "$GITHUB_PATH"
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+
+          "$HOME/toolchains/clang/bin/clang" --version
+
+      - name: Write config
+        run: |
+          cat > arch/arm64/configs/vendor/cust.config << 'EOF'
+          CONFIG_BINFMT_MISC=y
+          CONFIG_KCMP=y
+          CONFIG_CHECKPOINT_RESTORE=y
+          CONFIG_LTO_CLANG_FULL=y
+          # CONFIG_LTO_CLANG_THIN is not set
+          EOF
+
+      - name: Build Kernel
+        run: |
+          which -a clang
+
+          MAKE_ARGS=(
+            O=out
+            ARCH=arm64
+            LLVM=1
+            LLVM_IAS=1
+            CROSS_COMPILE=aarch64-linux-gnu-
+            CROSS_COMPILE_COMPAT=arm-linux-gnueabi-
+          )
+
+          make "${MAKE_ARGS[@]}" \
+            vendor/bengal-perf_defconfig \
+            vendor/xiaomi/fog.config \
+            vendor/ksu.config \
+            vendor/debugfs.config \
+            vendor/cust.config
+
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" KCFLAGS="-O3"
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fog-kernel-fulllto-O3-${{ inputs.clang_version }}
+          path: |
+            out/arch/arm64/boot/Image*
+            out/arch/arm64/boot/dtb*
+          if-no-files-found: error
