@@ -64,8 +64,6 @@ jobs:
           echo "$HOME/ccache-bin" >> "$GITHUB_PATH"
           echo "$HOME/toolchains/clang/bin" >> "$GITHUB_PATH"
           echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
-
-          "$HOME/toolchains/clang/bin/clang" --version
           
       - name: Write config
         run: |
@@ -76,22 +74,12 @@ jobs:
           CONFIG_LTO_CLANG_FULL=y
           # CONFIG_LTO_CLANG_THIN is not set
 
-          CONFIG_IPC_NS=y
-          CONFIG_USER_NS=y
-          CONFIG_PID_NS=y
-
-          CONFIG_SYSVIPC=y
-          CONFIG_SYSVIPC_SYSCTL=y
-          CONFIG_POSIX_MQUEUE=y
-          CONFIG_POSIX_MQUEUE_SYSCTL=y
-
-          CONFIG_CGROUP_PIDS=y
+          CONFIG_DEVTMPFS=y
+          CONFIG_DEVTMPFS_MOUNT=n
           EOF
 
       - name: Build Kernel
         run: |
-          which -a clang
-
           MAKE_ARGS=(
             O=out
             ARCH=arm64
@@ -108,13 +96,14 @@ jobs:
             vendor/debugfs.config \
             vendor/cust.config
 
+          make "${MAKE_ARGS[@]}" olddefconfig
+
           make -j"$(nproc)" "${MAKE_ARGS[@]}" KCFLAGS="-O3"
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: fog-kernel-fulllto-O3-${{ inputs.clang_version }}
+          name: fog-kernel-dv-${{ inputs.clang_version }}
           path: |
-            out/arch/arm64/boot/Image*
-            out/arch/arm64/boot/dtb*
+            out/arch/arm64/boot/*
           if-no-files-found: error
