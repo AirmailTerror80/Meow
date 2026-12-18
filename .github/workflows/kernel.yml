@@ -92,7 +92,6 @@ jobs:
           CONFIG_ION_CMA_HEAP=y
           
           CONFIG_FHANDLE=y
-          CONFIG_FANOTIFY=y
           CONFIG_PROC_CHILDREN=y
           EOF
 
