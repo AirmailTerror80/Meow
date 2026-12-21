@@ -32,10 +32,12 @@ jobs:
             ${{ runner.os }}-kernel-fog-${{ inputs.clang_version }}-
           max-size: 2G
           create-symlink: false
+          
       - name: Get AOSP Clang (${{ inputs.clang_version }})
         env:
           CLANG_VER: ${{ inputs.clang_version }}
         run: |
+          rm -rf "$HOME/toolchains/clang" "$HOME/toolchains/clang-repo"
           mkdir -p "$HOME/toolchains/clang-repo"
           git -C "$HOME/toolchains/clang-repo" init
           git -C "$HOME/toolchains/clang-repo" remote add origin \
@@ -47,6 +49,26 @@ jobs:
 
           mv "$HOME/toolchains/clang-repo/$CLANG_VER" "$HOME/toolchains/clang"
           rm -rf "$HOME/toolchains/clang-repo"
+
+          ls -la "$HOME/toolchains/clang/bin/clang" "$HOME/toolchains/clang/bin/ld.lld"
+          "$HOME/toolchains/clang/bin/ld.lld" --version
+
+          mkdir -p "$HOME/ccache-bin"
+          cat > "$HOME/ccache-bin/clang" << EOF
+          #!/bin/bash
+          exec ccache "$HOME/toolchains/clang/bin/clang" "\$@"
+          EOF
+
+          cat > "$HOME/ccache-bin/clang++" << EOF
+          #!/bin/bash
+          exec ccache "$HOME/toolchains/clang/bin/clang++" "\$@"
+          EOF
+
+          chmod +x "$HOME/ccache-bin/clang" "$HOME/ccache-bin/clang++"
+
+          echo "$HOME/ccache-bin" >> "$GITHUB_PATH"
+          echo "$HOME/toolchains/clang/bin" >> "$GITHUB_PATH"
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
           
       - name: Write config
         run: |
