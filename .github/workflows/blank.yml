@@ -1,0 +1,121 @@
+name: Build Android Kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      clang_version:
+        description: 'AOSP Clang version'
+        required: true
+        default: 'clang-r614150'
+        type: choice
+        options:
+          - clang-r614150
+          - clang-r639965
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Kernel
+        uses: actions/checkout@v4
+        with:
+          repository: AirmailTerror80/knl_sm-sttf_xim
+          fetch-depth: 1
+          token: ${{ secrets.meow }}
+          persist-credentials: false
+
+      - name: Fetch CCache
+        uses: hendrikmuhs/ccache-action@v1.2.23
+        with:
+          key: ${{ runner.os }}-kernel-fog-${{ inputs.clang_version }}-v1
+          restore-keys: |
+            ${{ runner.os }}-kernel-fog-${{ inputs.clang_version }}-
+          max-size: 2G
+          create-symlink: false
+
+      - name: Get AOSP Clang (${{ inputs.clang_version }})
+        env:
+          CLANG_VER: ${{ inputs.clang_version }}
+          AOSP_CLANG_COMMIT: 3738a63ae6cc7721ccdbc3a9c8456b8e0cda49c9
+        run: |
+          mkdir -p "$HOME/toolchains/clang-repo"
+          git -C "$HOME/toolchains/clang-repo" init
+          git -C "$HOME/toolchains/clang-repo" remote add origin \
+            https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86
+          git -C "$HOME/toolchains/clang-repo" sparse-checkout init --cone
+          git -C "$HOME/toolchains/clang-repo" sparse-checkout set "$CLANG_VER"
+          git -C "$HOME/toolchains/clang-repo" fetch --depth 1 --filter=blob:none origin "$AOSP_CLANG_COMMIT"
+          git -C "$HOME/toolchains/clang-repo" checkout FETCH_HEAD
+
+          mv "$HOME/toolchains/clang-repo/$CLANG_VER" "$HOME/toolchains/clang"
+          rm -rf "$HOME/toolchains/clang-repo"
+
+          mkdir -p "$HOME/ccache-bin"
+          cat > "$HOME/ccache-bin/clang" << EOF
+          #!/bin/bash
+          exec ccache "$HOME/toolchains/clang/bin/clang" "\$@"
+          EOF
+
+          cat > "$HOME/ccache-bin/clang++" << EOF
+          #!/bin/bash
+          exec ccache "$HOME/toolchains/clang/bin/clang++" "\$@"
+          EOF
+
+          chmod +x "$HOME/ccache-bin/clang" "$HOME/ccache-bin/clang++"
+
+          echo "$HOME/ccache-bin" >> "$GITHUB_PATH"
+          echo "$HOME/toolchains/clang/bin" >> "$GITHUB_PATH"
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          
+      - name: Write config
+        run: |
+          cat > arch/arm64/configs/vendor/cust.config << 'EOF'
+          CONFIG_BINFMT_MISC=y
+          CONFIG_KCMP=y
+          CONFIG_CHECKPOINT_RESTORE=y
+
+          # CONFIG_LTO_NONE is not set
+          CONFIG_LTO_CLANG=y
+          
+          CONFIG_DEVTMPFS=y
+          CONFIG_DEVTMPFS_MOUNT=n
+
+          CONFIG_SYSVIPC=y
+          CONFIG_SYSVIPC_SYSCTL=y
+          CONFIG_POSIX_MQUEUE=y
+          CONFIG_POSIX_MQUEUE_SYSCTL=y
+
+          CONFIG_ION_CMA_HEAP=y
+          
+          CONFIG_FHANDLE=y
+          EOF
+
+      - name: Build Kernel
+        run: |
+          MAKE_ARGS=(
+            O=out
+            ARCH=arm64
+            LLVM=1
+            LLVM_IAS=1
+            CROSS_COMPILE=aarch64-linux-gnu-
+            CROSS_COMPILE_COMPAT=arm-linux-gnueabi-
+          )
+
+          make "${MAKE_ARGS[@]}" \
+            vendor/bengal-perf_defconfig \
+            vendor/xiaomi/fog.config \
+            vendor/ksu.config \
+            vendor/debugfs.config \
+            vendor/cust.config
+
+          make -j"$(nproc)" "${MAKE_ARGS[@]}"
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fog-kernel-dv-${{ inputs.clang_version }}
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            out/arch/arm64/boot/*
+            out/.config
