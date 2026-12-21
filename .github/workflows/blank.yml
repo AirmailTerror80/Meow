@@ -21,7 +21,7 @@ jobs:
         with:
           repository: AirmailTerror80/knl_sm-sttf_xim
           fetch-depth: 1
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.MEOW }}
           persist-credentials: false
 
       - name: Fetch CCache
