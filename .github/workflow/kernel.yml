@@ -74,6 +74,7 @@ jobs:
 
           # CONFIG_LTO_NONE is not set
           CONFIG_LTO_CLANG=y
+          # CONFIG_THINLTO is not set
           
           CONFIG_DEVTMPFS=y
           CONFIG_DEVTMPFS_MOUNT=n
