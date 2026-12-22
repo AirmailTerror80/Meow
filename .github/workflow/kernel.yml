@@ -50,9 +50,6 @@ jobs:
           mv "$HOME/toolchains/clang-repo/$CLANG_VER" "$HOME/toolchains/clang"
           rm -rf "$HOME/toolchains/clang-repo"
 
-          ls -la "$HOME/toolchains/clang/bin/clang" "$HOME/toolchains/clang/bin/ld.lld"
-          "$HOME/toolchains/clang/bin/ld.lld" --version
-
           mkdir -p "$HOME/ccache-bin"
           cat > "$HOME/ccache-bin/clang" << EOF
           #!/bin/bash
@@ -63,8 +60,6 @@ jobs:
           #!/bin/bash
           exec ccache "$HOME/toolchains/clang/bin/clang++" "\$@"
           EOF
-
-          chmod +x "$HOME/ccache-bin/clang" "$HOME/ccache-bin/clang++"
 
           echo "$HOME/ccache-bin" >> "$GITHUB_PATH"
           echo "$HOME/toolchains/clang/bin" >> "$GITHUB_PATH"
@@ -120,5 +115,6 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           path: |
-            out/arch/arm64/boot/*
+            out/arch/arm64/boot/dtb*
+            out/arch/arm64/boot/Image.gz
             out/.config
